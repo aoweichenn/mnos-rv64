@@ -1,0 +1,65 @@
+#include <lib/string.hpp>
+
+extern "C" {
+void* memset(void* dst, i32 value, usize count) {
+    auto* const p = static_cast<u8*>(dst);
+    const auto byte = static_cast<u8>(value);
+
+    for (usize i = 0; i < count; ++i) {
+        p[i] = byte;
+    }
+
+    return dst;
+}
+
+void* memcpy(void* dst, const void* src, usize count) {
+    auto* const d = static_cast<u8*>(dst);
+    const auto* const s = static_cast<const u8*>(src);
+
+    for (usize i = 0; i < count; ++i) {
+        d[i] = s[i];
+    }
+
+    return dst;
+}
+
+void* memmove(void* dst, const void* src, usize count) {
+    auto* const d = static_cast<u8*>(dst);
+    const auto* const s = static_cast<const u8*>(src);
+
+    if (d < s) {
+        for (usize i = 0; i < count; ++i) {
+            d[i] = s[i];
+        }
+    } else if (d > s) {
+        for (usize i = count; i > 0; --i) {
+            d[i - 1] = s[i - 1];
+        }
+    }
+
+    return dst;
+}
+
+i32 memcmp(const void* lhs, const void* rhs, usize count) {
+    const auto* const a = static_cast<const u8*>(lhs);
+    const auto* const b = static_cast<const u8*>(rhs);
+
+    for (usize i = 0; i < count; ++i) {
+        if (a[i] != b[i]) {
+            return static_cast<i32>(a[i]) - static_cast<i32>(b[i]);
+        }
+    }
+
+    return 0;
+}
+
+usize strlen(const char* s) {
+    usize len = 0;
+
+    while (s[len] != '\0') {
+        ++len;
+    }
+
+    return len;
+}
+}  // extern "C"
