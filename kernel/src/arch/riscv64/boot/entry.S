@@ -7,7 +7,15 @@
 */
 
 #include <arch/config.hpp>
-.equ MNOS_ARCH_BOOT_STACK_BYTES, 16384
+#include <mm/page.hpp>
+
+// 给 kernel.ld 导出绝对符号，不占用内存。
+.global MNOS_ARCH_LINK_PAGE_BYTES
+.equ MNOS_ARCH_LINK_PAGE_BYTES, 1 << MNOS_MM_PAGE_SHIFT_BITS
+.global MNOS_ARCH_LINK_POINTER_BYTES
+.equ MNOS_ARCH_LINK_POINTER_BYTES, __SIZEOF_POINTER__
+.global MNOS_ARCH_LINK_STACK_ALIGNMENT
+.equ MNOS_ARCH_LINK_STACK_ALIGNMENT, MNOS_ARCH_ABI_STACK_ALIGNMENT
 
 .section .text.entry, "ax"
 .global _start
@@ -31,7 +39,7 @@ _start:
 .Lbss_zero_loop:
     bgeu t0, t1, .Lbss_zero_done
     sd zero, 0(t0)
-    addi t0, t0, 8
+    addi t0, t0, MNOS_ARCH_RV64_REGISTER_BYTES
     j .Lbss_zero_loop
 
 .Lbss_zero_done:
@@ -54,7 +62,7 @@ _start:
 
 // 在 NOBITS 段中为每个 hart 预留启动栈
 .section .boot_stack, "aw", @nobits
-.align 12
+.p2align MNOS_MM_PAGE_SHIFT_BITS
 .global boot_stacks
 boot_stacks:
     .space MNOS_ARCH_SMP_HART_LIMIT * MNOS_ARCH_BOOT_STACK_BYTES

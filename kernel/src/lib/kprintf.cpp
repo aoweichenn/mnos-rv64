@@ -7,9 +7,14 @@
 
 namespace lib {
 namespace {
+constexpr i32 MNOS_LIB_KPRINTF_DECIMAL_BASE = 10;
+constexpr u32 MNOS_LIB_KPRINTF_HEX_BASE = 16;
+constexpr i32 MNOS_LIB_KPRINTF_POINTER_DIGITS = sizeof(void*) * 2;
+constexpr usize MNOS_LIB_KPRINTF_BUFFER_BYTES = 32;
+
 void print_unsigned(u64 value, u32 base, i32 min_width, char pad_char, bool uppercase) {
     const char* const digits = uppercase ? "0123456789ABCDEF" : "0123456789abcdef";
-    char buf[32];
+    char buf[MNOS_LIB_KPRINTF_BUFFER_BYTES];
     i32 len = 0;
 
     if (value == 0) {
@@ -33,9 +38,9 @@ void print_signed(i64 value, i32 min_width, char pad_char) {
     if (value < 0) {
         drivers::uart::putc('-');
         const u64 mag = static_cast<u64>(-(value + 1)) + 1ULL;
-        print_unsigned(mag, 10, min_width > 0 ? min_width - 1 : 0, pad_char, false);
+        print_unsigned(mag, MNOS_LIB_KPRINTF_DECIMAL_BASE, min_width > 0 ? min_width - 1 : 0, pad_char, false);
     } else {
-        print_unsigned(static_cast<u64>(value), 10, min_width, pad_char, false);
+        print_unsigned(static_cast<u64>(value), MNOS_LIB_KPRINTF_DECIMAL_BASE, min_width, pad_char, false);
     }
 }
 }  // namespace
@@ -64,7 +69,7 @@ void kprintf(const char* fmt, ...) {
 
         i32 width = 0;
         while (*p >= '0' && *p <= '9') {
-            width = width * 10 + (*p - '0');
+            width = width * MNOS_LIB_KPRINTF_DECIMAL_BASE + (*p - '0');
             ++p;
         }
 
@@ -102,7 +107,7 @@ void kprintf(const char* fmt, ...) {
             }
             case 'u': {
                 const auto val = is_long ? va_arg(args, u64) : static_cast<u64>(va_arg(args, u32));
-                print_unsigned(val, 10, width, pad_char, false);
+                print_unsigned(val, MNOS_LIB_KPRINTF_DECIMAL_BASE, width, pad_char, false);
                 break;
             }
             case 'x': {
@@ -110,13 +115,13 @@ void kprintf(const char* fmt, ...) {
             }
             case 'X': {
                 const auto val = is_long ? va_arg(args, u64) : static_cast<u64>(va_arg(args, u32));
-                print_unsigned(val, 16, width, pad_char, *p == 'X');
+                print_unsigned(val, MNOS_LIB_KPRINTF_HEX_BASE, width, pad_char, *p == 'X');
                 break;
             }
             case 'p': {
                 const auto val = reinterpret_cast<u64>(va_arg(args, void*));
                 drivers::uart::puts("0x");
-                print_unsigned(val, 16, 16, '0', false);
+                print_unsigned(val, MNOS_LIB_KPRINTF_HEX_BASE, MNOS_LIB_KPRINTF_POINTER_DIGITS, '0', false);
                 break;
             }
             case '%': {

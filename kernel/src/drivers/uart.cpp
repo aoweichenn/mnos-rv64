@@ -13,6 +13,12 @@ constexpr usize MNOS_DRIVERS_UART_FCR_OFFSET = 0x02;
 constexpr usize MNOS_DRIVERS_UART_LCR_OFFSET = 0x03;
 constexpr usize MNOS_DRIVERS_UART_LSR_OFFSET = 0x05;
 
+// DLAB 置位后，原来的 THR 和 IER 地址分别访问分频器低字节和高字节。
+constexpr usize MNOS_DRIVERS_UART_DLL_OFFSET = MNOS_DRIVERS_UART_THR_OFFSET;
+constexpr usize MNOS_DRIVERS_UART_DLM_OFFSET = MNOS_DRIVERS_UART_IER_OFFSET;
+constexpr u16 MNOS_DRIVERS_UART_BAUD_DIVISOR = 3;
+constexpr u8 MNOS_DRIVERS_UART_IER_DISABLED_MASK = 0;
+
 // 标志位
 constexpr u8 MNOS_DRIVERS_UART_LCR_8BIT_MASK = 0x03;
 constexpr u8 MNOS_DRIVERS_UART_LCR_LATCH_MASK = 0x80;
@@ -28,11 +34,11 @@ inline volatile u8& reg(usize offset) {
 
 void init() {
     // NOLINTNEXTLINE(clang-analyzer-core.FixedAddressDereference) -- MMIO
-    reg(MNOS_DRIVERS_UART_IER_OFFSET) = 0x00;
+    reg(MNOS_DRIVERS_UART_IER_OFFSET) = MNOS_DRIVERS_UART_IER_DISABLED_MASK;
 
     reg(MNOS_DRIVERS_UART_LCR_OFFSET) = MNOS_DRIVERS_UART_LCR_LATCH_MASK;
-    reg(0x00) = 0x03;
-    reg(0x01) = 0x00;
+    reg(MNOS_DRIVERS_UART_DLL_OFFSET) = static_cast<u8>(MNOS_DRIVERS_UART_BAUD_DIVISOR);
+    reg(MNOS_DRIVERS_UART_DLM_OFFSET) = static_cast<u8>(MNOS_DRIVERS_UART_BAUD_DIVISOR >> __CHAR_BIT__);
 
     reg(MNOS_DRIVERS_UART_LCR_OFFSET) = MNOS_DRIVERS_UART_LCR_8BIT_MASK;
 
@@ -63,7 +69,7 @@ void puts(const char* s) {
 i32 getc() {
     // NOLINTNEXTLINE(clang-analyzer-core.FixedAddressDereference) -- MMIO
     if ((reg(MNOS_DRIVERS_UART_LSR_OFFSET) & MNOS_DRIVERS_UART_LSR_RX_MASK) == 0) {
-        return -1;
+        return MNOS_DRIVERS_UART_NO_DATA;
     }
 
     return static_cast<i32>(reg(MNOS_DRIVERS_UART_RBR_OFFSET));

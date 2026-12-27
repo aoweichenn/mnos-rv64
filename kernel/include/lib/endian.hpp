@@ -3,8 +3,13 @@
 #include <lib/types.hpp>
 
 namespace lib {
-// Reverse byte order. Applying the operation twice recovers the original value.
+// 两端的字节移到相反一端，中间的两个字节各移动一个字节。
 constexpr u32 bswap32(u32 v) {
-    return ((v & 0x000000FFU) << 24) | ((v & 0x0000FF00U) << 8) | ((v & 0x00FF0000U) >> 8) | ((v & 0xFF000000U) >> 24);
+    constexpr u32 MNOS_LIB_ENDIAN_INNER_SHIFT = __CHAR_BIT__;
+    constexpr u32 MNOS_LIB_ENDIAN_OUTER_SHIFT = (sizeof(u32) - 1) * __CHAR_BIT__;
+    constexpr u32 MNOS_LIB_ENDIAN_SECOND_MASK = static_cast<u32>(UINT8_MAX) << MNOS_LIB_ENDIAN_INNER_SHIFT;
+    constexpr u32 MNOS_LIB_ENDIAN_THIRD_MASK = MNOS_LIB_ENDIAN_SECOND_MASK << MNOS_LIB_ENDIAN_INNER_SHIFT;
+    return (v << MNOS_LIB_ENDIAN_OUTER_SHIFT) | ((v & MNOS_LIB_ENDIAN_SECOND_MASK) << MNOS_LIB_ENDIAN_INNER_SHIFT) |
+           ((v & MNOS_LIB_ENDIAN_THIRD_MASK) >> MNOS_LIB_ENDIAN_INNER_SHIFT) | (v >> MNOS_LIB_ENDIAN_OUTER_SHIFT);
 }
 }  // namespace lib

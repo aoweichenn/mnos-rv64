@@ -10,6 +10,7 @@
 #include <lib/kprintf.hpp>
 #include <lib/panic.hpp>
 #include <lib/types.hpp>
+#include <mm/page.hpp>
 
 extern "C" {
 extern char __kernel_start[];
@@ -32,6 +33,16 @@ extern InitFn __init_array_end[];
 
 namespace {
 constexpr u32 MNOS_INIT_DTB_HEADER_MAGIC = 0xd00dfeedU;
+constexpr u64 MNOS_INIT_MEMORY_KIB_BYTES = 1024;
+constexpr u64 MNOS_INIT_BOOT_CPU_INDEX = 0;
+constexpr u64 MNOS_INIT_BREAKPOINT_EXPECTED_COUNT = 1;
+constexpr u64 MNOS_INIT_TIMER_MIN_TICKS = 5;
+constexpr u64 MNOS_INIT_TIMER_TIMEOUT_MS = 200;
+constexpr u64 MNOS_INIT_TIMER_MS_PER_SECOND = 1000;
+constexpr u64 MNOS_INIT_TIMER_TIMEOUT_CYCLES =
+    arch::timer::MNOS_ARCH_TIMER_TIMEBASE_HZ * MNOS_INIT_TIMER_TIMEOUT_MS / MNOS_INIT_TIMER_MS_PER_SECOND;
+static_assert(MNOS_INIT_TIMER_TIMEOUT_CYCLES >
+              MNOS_INIT_TIMER_MIN_TICKS * arch::timer::MNOS_ARCH_TIMER_INTERVAL_CYCLES);
 
 struct FdtHeader {
     u32 magic;
@@ -67,7 +78,8 @@ void run_global_constructors() {
 }
 
 void print_memory_layout() {
-    lib::kprintf("\n[minios] Kernel ELF memory layout (4KiB page-aligned):\n");
+    lib::kprintf("\n[minios] Kernel ELF memory layout (%luKiB page-aligned):\n",
+                 mm::MNOS_MM_PAGE_SIZE_BYTES / MNOS_INIT_MEMORY_KIB_BYTES);
     lib::kprintf("  .text   : %p .. %p (%lu bytes)\n", __text_start, __text_end,
                  static_cast<u64>(__text_end - __text_start));
     lib::kprintf("  .rodata : %p .. %p (%lu bytes)\n", __rodata_start, __rodata_end,
@@ -76,17 +88,18 @@ void print_memory_layout() {
                  static_cast<u64>(__data_end - __data_start));
     lib::kprintf("  .bss    : %p .. %p (%lu bytes)\n", __bss_start, __bss_end,
                  static_cast<u64>(__bss_end - __bss_start));
-    lib::kprintf("  stacks  : %p .. %p (%lu bytes, %lu harts x 16 KiB)\n", __boot_stack_bottom, __boot_stack_top,
+    lib::kprintf("  stacks  : %p .. %p (%lu bytes, %lu harts x %lu KiB)\n", __boot_stack_bottom, __boot_stack_top,
                  static_cast<u64>(__boot_stack_top - __boot_stack_bottom),
-                 static_cast<u64>(arch::MNOS_ARCH_SMP_CPU_LIMIT));
+                 static_cast<u64>(arch::MNOS_ARCH_SMP_CPU_LIMIT),
+                 MNOS_ARCH_BOOT_STACK_BYTES / MNOS_INIT_MEMORY_KIB_BYTES);
     lib::kprintf("  total   : %p .. %p (%lu KiB)\n", __kernel_start, __kernel_end,
-                 static_cast<u64>(__kernel_end - __kernel_start) / static_cast<u64>(1024));
+                 static_cast<u64>(__kernel_end - __kernel_start) / MNOS_INIT_MEMORY_KIB_BYTES);
 }
 
 void print_sbi_info() {
     const auto spec = sbi::get_spec_version();
-    const auto major = (spec >> 24) & 0x7FU;
-    const auto minor = spec & 0xFFFFFFU;
+    const auto major = (spec >> sbi::MNOS_ARCH_SBI_SPEC_MAJOR_SHIFT) & sbi::MNOS_ARCH_SBI_SPEC_MAJOR_MASK;
+    const auto minor = spec & sbi::MNOS_ARCH_SBI_SPEC_MINOR_MASK;
     const auto impl_id = sbi::get_impl_id();
 
     lib::kprintf("[minios] OpenSBI spec version: %lu.%lu (impl=%s)\n", major, minor, sbi::impl_name(impl_id));
@@ -151,29 +164,30 @@ void run_phase1_selftest(u64 hartid) {
         // 2. 用 ebreak 测试同步异常和返回地址修正
         asm volatile("ebreak");
 
-        if (arch::trap::breakpoint_count() == 1) {
+        if (arch::trap::breakpoint_count() == MNOS_INIT_BREAKPOINT_EXPECTED_COUNT) {
             lib::kprintf("[phase1] Synchronous ebreak trap: PASS (count=%lu)\n", arch::trap::breakpoint_count());
         } else {
             lib::kprintf("[phase1] Synchronous ebreak trap: FAIL (count=%lu)\n", arch::trap::breakpoint_count());
         }
 
-        // 3. 最多等待约 200 ms，检查是否收到至少 5 次定时器中断
+        // 3. 在超时前等待足够的定时器中断，关闭中断后再检查计数。
         arch::timer::init();
 
         arch::enable_irq();
 
-        const auto deadline = arch::read_time() + arch::timer::MNOS_ARCH_TIMER_TIMEBASE_HZ / 5ULL;
+        const auto deadline = arch::read_time() + MNOS_INIT_TIMER_TIMEOUT_CYCLES;
 
-        while (arch::timer::ticks() < 5 && arch::read_time() < deadline) {
+        while (arch::timer::ticks() < MNOS_INIT_TIMER_MIN_TICKS && arch::read_time() < deadline) {
             arch::cpu_relax();
         }
 
         arch::disable_irq();
 
-        if (arch::timer::ticks() >= 5) {
+        if (arch::timer::ticks() >= MNOS_INIT_TIMER_MIN_TICKS) {
             lib::kprintf("[phase1] Periodic timer IRQ: PASS (ticks=%lu)\n", arch::timer::ticks());
         } else {
-            lib::kprintf("[phase1] Periodic timer IRQ: TODO/FAIL (ticks=%lu, expected >= 5)\n", arch::timer::ticks());
+            lib::kprintf("[phase1] Periodic timer IRQ: TODO/FAIL (ticks=%lu, expected >= %lu)\n", arch::timer::ticks(),
+                         MNOS_INIT_TIMER_MIN_TICKS);
         }
     }
 
@@ -188,7 +202,7 @@ extern "C" [[noreturn]] void kmain(u64 hart_id, paddr_t dtb_pa, u64 boot_stack_t
 
     run_global_constructors();
 
-    arch::init_percpu(hart_id, 0, boot_stack_top);
+    arch::init_percpu(hart_id, MNOS_INIT_BOOT_CPU_INDEX, boot_stack_top);
 
     lib::kprintf("============================================================\n");
     lib::kprintf("[minios] booting on riscv64 (Freestanding C++20, Phase 1)\n");

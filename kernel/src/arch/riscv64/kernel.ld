@@ -18,53 +18,53 @@ SECTIONS {
     __kernel_start = .;
 
     /* Executable code: _start MUST be placed at exact MNOS_ARCH_LINK_PHYSICAL_BASE (0x80200000) */
-.text : ALIGN(4096) {
+.text : ALIGN(MNOS_ARCH_LINK_PAGE_BYTES) {
     __text_start = .;
     KEEP(*(.text.entry))
     *(.text .text.*)
-    . = ALIGN(4096);
+    . = ALIGN(MNOS_ARCH_LINK_PAGE_BYTES);
     __text_end = .;
 }
 
-.rodata : ALIGN(4096) {
+.rodata : ALIGN(MNOS_ARCH_LINK_PAGE_BYTES) {
     __rodata_start = .;
     *(.rodata .rodata.*)
     *(.srodata .srodata.*)
 
-    . = ALIGN(8);
+    . = ALIGN(MNOS_ARCH_LINK_POINTER_BYTES);
     __init_array_start = .;
     KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
     KEEP(*(.init_array))
     __init_array_end = .;
 
-    . = ALIGN(4096);
+    . = ALIGN(MNOS_ARCH_LINK_PAGE_BYTES);
     __rodata_end = .;
 }
 
-.data : ALIGN(4096) {
+.data : ALIGN(MNOS_ARCH_LINK_PAGE_BYTES) {
     __data_start = .;
     *(.data .data.*)
     *(.sdata .sdata.*)
-    . = ALIGN(4096);
+    . = ALIGN(MNOS_ARCH_LINK_PAGE_BYTES);
     __data_end = .;
 }
 
-.bss : ALIGN(4096) {
+.bss : ALIGN(MNOS_ARCH_LINK_PAGE_BYTES) {
     __bss_start = .;
     *(.sbss .sbss.*)
     *(.bss .bss.*)
     *(COMMON)
-    . = ALIGN(16);
+    . = ALIGN(MNOS_ARCH_LINK_STACK_ALIGNMENT);
     __bss_end = .;
 
-    . = ALIGN(4096);
+    . = ALIGN(MNOS_ARCH_LINK_PAGE_BYTES);
     __boot_stack_bottom = .;
     KEEP(*(.boot_stack))
-    . = ALIGN(4096);
+    . = ALIGN(MNOS_ARCH_LINK_PAGE_BYTES);
     __boot_stack_top = .;
 }
 
-. = ALIGN(4096);
+. = ALIGN(MNOS_ARCH_LINK_PAGE_BYTES);
 __kernel_end = .;
 
 /DISCARD/ : {

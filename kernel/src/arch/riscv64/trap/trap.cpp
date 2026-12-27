@@ -10,12 +10,14 @@ extern "C" void kernel_trap_entry();
 
 namespace arch::trap {
 namespace {
+constexpr u16 MNOS_ARCH_INSN_LENGTH_MASK = 0b11;
+constexpr u16 MNOS_ARCH_INSN_STANDARD_PREFIX = 0b11;
 u64 g_breakpoint_count = 0;
 
-// 判断 pc 处 RISC-V 指令的长度
+// 本课只跳过 c.ebreak 和 ebreak，两者的指令低位编码不同。
 inline u64 riscv_insn_len(vaddr_t pc) {
-    u16 half = *reinterpret_cast<const u16*>(pc);
-    return (half & 0x3U) == 0x3U ? 4ULL : 2ULL;
+    const auto half = *reinterpret_cast<const u16*>(pc);
+    return (half & MNOS_ARCH_INSN_LENGTH_MASK) == MNOS_ARCH_INSN_STANDARD_PREFIX ? sizeof(u32) : sizeof(u16);
 }
 }  // namespace
 
@@ -91,9 +93,9 @@ u64 breakpoint_count() {
 }
 
 void init() {
-    u64 entry_addr = reinterpret_cast<u64>(&kernel_trap_entry);
+    const auto entry_addr = reinterpret_cast<u64>(&kernel_trap_entry);
 
-    KASSERT((entry_addr & 0x3ULL) == 0, "kernel_trap_entry must be 4-byte aligned");
+    KASSERT(entry_addr % MNOS_ARCH_TRAP_ENTRY_ALIGNMENT == 0, "misaligned kernel_trap_entry");
 
     arch::write_stvec(entry_addr);
 }
@@ -117,7 +119,7 @@ extern "C" void trap_dispatch(arch::trap::TrapFrame* tf) {
             case MNOS_ARCH_IRQ_EXTERNAL_CODE: {
                 u32 irq = drivers::plic::claim(cpu.hartid);
 
-                if (irq != 0) {
+                if (irq != drivers::plic::MNOS_DRIVERS_PLIC_NO_IRQ) {
                     lib::kprintf("[plic] External IRQ %u claimed on hart %lu\n", irq, cpu.hartid);
                     drivers::plic::complete(cpu.hartid, irq);
                 }

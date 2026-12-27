@@ -5,6 +5,8 @@
 
 namespace arch::timer {
 namespace {
+// 只限制串口日志，计数和定时器重装不受此值影响。
+constexpr u64 MNOS_ARCH_TIMER_LOG_TICK_LIMIT = 5;
 volatile u64 g_ticks = 0;
 }  // namespace
 
@@ -29,7 +31,7 @@ void on_tick() {
     // 设置下一次定时器中断
     sbi::set_timer(arch::read_time() + MNOS_ARCH_TIMER_INTERVAL_CYCLES);
 
-    if (now <= 5) {
+    if (now <= MNOS_ARCH_TIMER_LOG_TICK_LIMIT) {
         lib::kprintf("[timer] tick #%lu (time=%lu)\n", now, arch::read_time());
     }
 }

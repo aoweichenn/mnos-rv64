@@ -1,5 +1,6 @@
 #include <stdarg.h>
 
+#include <arch/config.hpp>
 #include <arch/csr.hpp>
 #include <arch/percpu.hpp>
 #include <arch/sbi.hpp>
@@ -7,29 +8,42 @@
 #include <lib/panic.hpp>
 
 namespace lib {
+namespace {
+// RV64 帧记录紧靠 fp 下方，低地址保存调用者的 fp，高地址保存返回地址。
+struct FrameRecord {
+    u64 prev_fp;
+    u64 ra;
+};
+}  // namespace
+
 void dump_stack(usize max_frames) {
     lib::kprintf("[backtrace] Call trace (most recent call first):\n");
 
     const u64 stack_high = arch::current_cpu().boot_stack_top;
-    const u64 stack_low = stack_high - 16384ULL;
+    const auto stack_low = stack_high - MNOS_ARCH_BOOT_STACK_BYTES;
     u64 fp = arch::read_fp();
 
     for (usize depth = 0; depth < max_frames; ++depth) {
         // 检查帧指针的对齐情况和栈边界
-        if (fp == 0 || (fp & 0x7ULL) != 0 || fp < stack_low + 16ULL || fp > stack_high) {
+        if (fp == 0 || fp % alignof(FrameRecord) != 0) {
+            break;
+        }
+        if (fp < stack_low + sizeof(FrameRecord) || fp > stack_high) {
             break;
         }
 
-        const u64 ra = *reinterpret_cast<const u64*>(fp - 8ULL);
-        const u64 prev_fp = *reinterpret_cast<const u64*>(fp - 16ULL);
+        // 汇编保存的是原始字节，复制到本地记录后再读字段。
+        FrameRecord frame;
+        const auto* record = reinterpret_cast<const FrameRecord*>(fp - sizeof(FrameRecord));
+        __builtin_memcpy(&frame, record, sizeof(frame));
 
-        lib::kprintf("  #%lu: ra=0x%016lx fp=0x%016lx\n", static_cast<u64>(depth), ra, fp);
+        lib::kprintf("  #%lu: ra=0x%016lx fp=0x%016lx\n", static_cast<u64>(depth), frame.ra, fp);
 
         // 栈向低地址增长，因此调用者的帧指针应当严格增大
-        if (prev_fp == 0 || prev_fp <= fp) {
+        if (frame.prev_fp == 0 || frame.prev_fp <= fp) {
             break;
         }
-        fp = prev_fp;
+        fp = frame.prev_fp;
     }
 }
 
