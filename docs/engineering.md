@@ -47,6 +47,16 @@
 5. 如果新增模块，在 `.cpp-layers` 声明依赖层级。数值较小的层不能包含较高层的接口。同层也不允许形成头文件循环。检查覆盖源码包含关系，无法证明运行时调用链无环。
 6. 为新增行为补上测试。修复故障时先复现，再修改，最后跑全套回归。用单独的提交保存只改格式的变动。
 
+## 在编辑器里补全函数
+
+新建 `.cpp`、切课或改编译参数后，运行 `make compdb`。它为 `kernel/src/` 下所有 `.cpp` 生成 RV64 编译命令，包括还没写完的文件。只有列入 `CXX_SRCS` 的文件才参与内核构建。
+
+在 VS Code 中使用 clangd 时，关闭微软 C/C++ 扩展的 IntelliSense，避免两套补全和诊断同时出现。
+实现文件要包含声明所在的头文件，并在对应命名空间里写定义。
+在 clangd 配置的 `Completion` 下设置 `ArgumentLists: Delimiters`，调用时就只插入括号。按返回类型区分定义与调用需要编辑器额外支持。
+
+SBI 调用用 `register` 和 `asm` 指定 RISC-V 参数寄存器。内核的 `-Wno-register` 同时传给编译器和编译数据库，其他告警仍然生效。
+
 ## 如何验收
 
 需要 GNU Make、支持 RISC-V 的 Clang/LLD、LLVM 工具、Python 3.9 及以上和带 OpenSBI 的 `qemu-system-riscv64`。测试只用 Python 标准库。若 LLVM 装在其他位置，可传 `make LLVM_BIN=/实际路径/bin test-all`。
@@ -55,17 +65,46 @@
 | --- | --- |
 | `make -j4 build` | 最多并发 4 个构建任务。生成带符号的 `build/kernel.elf` 和裸镜像 `build/kernel.bin` |
 | `make compdb` | 按实际编译参数生成编辑器使用的 `compile_commands.json`。切课或改编译参数后重新生成 |
-| `make test` | 检查当前阶段 |
+| `make run` | 默认用 1 个 hart、4 GiB RAM 启动 QEMU，直接观察串口，内核自检后自动关机 |
+| `make test` 或 `make test-p1` | 检查陷入入口、断点、定时器、前三帧的返回地址和关机，共 7 项 |
 | `make test-p0` | 单独检查第零阶段的 7 项启动日志 |
 | `make test-host` | 模拟超时、错误退出和磁盘重启等情形，无需启动虚拟机 |
 | `make check-layers` | 检查越层包含、私有路径与循环引用 |
 | `make check-headers` | 对每个公开头文件单独做语法检查。`-fsyntax-only` 不生成目标文件 |
 | `make check-format` | 以 `.clang-format` 为准检查格式，不修改文件 |
 | `make tidy` | 用 `.clang-tidy` 中的静态分析规则检查当前编译单元。驱动里的固定 MMIO 和教学用故障注入等特殊访问在对应代码行标注原因 |
-| `make test-all` | 构建并运行本课可用的所有阶段、宿主机测试和工程检查 |
+| `make test-all` | 检查分层、头文件和常量，运行宿主机测试，生成编译数据库，再从一次启动中检查第 00、01 课共 14 项。格式与静态分析另用 `make check-format tidy` |
 | `make debug` | QEMU 以 `-S` 暂停在第一条指令前，`-gdb tcp::1234` 开放调试端口 |
 | `make dump` | 把带源码和符号的反汇编写入 `build/kernel.asm` |
 
 `python3 scripts/test_phase0.py build/kernel.elf` 可以直接复查已有镜像。唯一的位置参数是内核路径。
 `QEMU` 可指定模拟器程序，`TIMEOUT_SEC` 控制每次自动启动的超时秒数。失败时先读串口末尾，再看缺少的断言。
 每次测试都要求 QEMU 正常退出。即使之前已打印成功标记，内核崩溃或超时也会导致失败。
+
+`make test-p0` 和 `make test-p1` 启动同一份内核，只改变 Python 检查的项目。串口中的 `8 harts x 16 KiB` 是预留启动栈的容量。默认 QEMU 只启动一个 hart。第 01 课会初始化 PLIC，默认自检不注入串口外部中断。
+
+## 用 GDB 观察两次陷入
+
+两个终端都进入本仓库根目录。终端一执行 `make debug`，QEMU 会停在启动前等待连接。终端二执行 `gdb -q build/kernel.elf`，其中 `-q` 隐藏欢迎信息。在 GDB 里逐条执行下面的命令。
+
+```gdb
+target remote localhost:1234
+tbreak *trap_dispatch
+continue
+info registers stvec satp scause sepc
+x/2i $sepc
+set $tf = ('arch::trap::TrapFrame' *)$a0
+tbreak *$ra
+continue
+p/x $tf->sepc
+info registers sepc
+tbreak *trap_dispatch
+continue
+info registers scause sepc sip
+detach
+quit
+```
+
+1. `tbreak` 是一次性断点。`*trap_dispatch` 精确停在函数第一条指令，此时 `a0` 仍指向汇编保存的陷入帧。`scause = 3` 表示断点异常。`x/2i` 从 `sepc` 开始反汇编两条指令，下一条的地址就是本次期望的返回地址。
+2. `set` 把陷入帧地址保存在 GDB 变量里。`*$ra` 指向汇编里 `call trap_dispatch` 之后的指令。停在这里时，`p/x` 以十六进制打印已修改的帧内 `sepc`，硬件 `sepc` 仍指向断点。接下来汇编才会执行 `csrw sepc, t0`。
+3. 再次停在 `trap_dispatch` 时，`scause = 0x8000000000000005` 表示 S 模式定时器中断。这里保留被打断的执行位置。`detach` 让 QEMU 继续，`quit` 退出 GDB。若改用 `make debug GDB_PORT=2345`，连接命令也要改为 `target remote localhost:2345`。

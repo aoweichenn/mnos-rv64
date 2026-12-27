@@ -29,6 +29,10 @@ def qemu_command(kernel, disk):
         "-smp", "4" if MNOS_TEST_COURSE_LESSON_ID >= 3 else "1", "-m", os.getenv("MEM") or "4G",
         "-kernel", str(kernel),
     ]
+    if os.getenv("SPARSE_RAM") == "1":
+        memory = command[command.index("-m") + 1]
+        command[command.index("-machine") + 1] = "virt,memory-backend=ram"
+        command.extend(["-object", f"memory-backend-ram,id=ram,size={memory},reserve=off"])
     if MNOS_TEST_COURSE_LESSON_ID >= 6:
         command.extend([
             "-drive", f"file={disk},if=none,format=raw,id=hd0",

@@ -2,9 +2,13 @@
 #include <arch/csr.hpp>
 #include <arch/percpu.hpp>
 #include <arch/sbi.hpp>
+#include <arch/timer.hpp>
+#include <arch/trap.hpp>
+#include <drivers/plic.hpp>
 #include <drivers/uart.hpp>
 #include <lib/endian.hpp>
 #include <lib/kprintf.hpp>
+#include <lib/panic.hpp>
 #include <lib/types.hpp>
 
 extern "C" {
@@ -112,6 +116,71 @@ void inspect_dtb(paddr_t dtb_pa) {
         lib::kprintf("[minios] DTB magic: 0x%08x (INVALID! expected 0x%08x)\n", magic, MNOS_INIT_DTB_HEADER_MAGIC);
     }
 }
+
+__attribute__((noinline)) void backtrace_probe_leaf() {
+    lib::dump_stack();
+}
+
+__attribute__((noinline)) void backtrace_probe_mid() {
+    backtrace_probe_leaf();
+
+    asm volatile("" : : : "memory");  // 让 mid 在调用后保留返回点，便于观察栈回溯
+}
+
+void run_phase1_selftest(u64 hartid) {
+    lib::kprintf("\n------------------------------------------------------------\n");
+    lib::kprintf("[phase1] Running Phase 1 self-tests (Trap / Timer / Backtrace)\n");
+    lib::kprintf("------------------------------------------------------------\n");
+
+    // 1. 初始化 PLIC，安装 S 模式陷入入口
+    drivers::plic::init_global();
+    drivers::plic::init_hart(hartid);
+
+    const auto old_stvec = arch::read_stvec();
+
+    arch::trap::init();
+
+    const auto new_stvec = arch::read_stvec();
+
+    if (new_stvec == 0 || new_stvec == old_stvec) {
+        lib::kprintf("[phase1] [TODO] stvec not installed yet (stvec=0x%016lx)\n", new_stvec);
+        lib::kprintf("[phase1] Complete Task 1 (trap_entry.S) & Task 2 (trap.cpp) to enable trap tests.\n");
+    } else {
+        lib::kprintf("[phase1] stvec installed: 0x%016lx (PASS)\n", new_stvec);
+
+        // 2. 用 ebreak 测试同步异常和返回地址修正
+        asm volatile("ebreak");
+
+        if (arch::trap::breakpoint_count() == 1) {
+            lib::kprintf("[phase1] Synchronous ebreak trap: PASS (count=%lu)\n", arch::trap::breakpoint_count());
+        } else {
+            lib::kprintf("[phase1] Synchronous ebreak trap: FAIL (count=%lu)\n", arch::trap::breakpoint_count());
+        }
+
+        // 3. 最多等待约 200 ms，检查是否收到至少 5 次定时器中断
+        arch::timer::init();
+
+        arch::enable_irq();
+
+        const auto deadline = arch::read_time() + arch::timer::MNOS_ARCH_TIMER_TIMEBASE_HZ / 5ULL;
+
+        while (arch::timer::ticks() < 5 && arch::read_time() < deadline) {
+            arch::cpu_relax();
+        }
+
+        arch::disable_irq();
+
+        if (arch::timer::ticks() >= 5) {
+            lib::kprintf("[phase1] Periodic timer IRQ: PASS (ticks=%lu)\n", arch::timer::ticks());
+        } else {
+            lib::kprintf("[phase1] Periodic timer IRQ: TODO/FAIL (ticks=%lu, expected >= 5)\n", arch::timer::ticks());
+        }
+    }
+
+    // 4. 主动回溯当前调用栈
+    backtrace_probe_mid();
+}
+
 }  // namespace
 
 extern "C" [[noreturn]] void kmain(u64 hart_id, paddr_t dtb_pa, u64 boot_stack_top) {
@@ -122,7 +191,7 @@ extern "C" [[noreturn]] void kmain(u64 hart_id, paddr_t dtb_pa, u64 boot_stack_t
     arch::init_percpu(hart_id, 0, boot_stack_top);
 
     lib::kprintf("============================================================\n");
-    lib::kprintf("[minios] booting on riscv64 (Freestanding C++20, Phase 0)\n");
+    lib::kprintf("[minios] booting on riscv64 (Freestanding C++20, Phase 1)\n");
     lib::kprintf("============================================================\n");
 
     if (g_ctor_probe.magic == GlobalCtorProbe::MNOS_INIT_TEST_EXPECTED_MAGIC) {
@@ -139,7 +208,8 @@ extern "C" [[noreturn]] void kmain(u64 hart_id, paddr_t dtb_pa, u64 boot_stack_t
     print_sbi_info();
     inspect_dtb(dtb_pa);
     print_memory_layout();
+    run_phase1_selftest(hart_id);
 
-    lib::kprintf("\n[minios] Phase 0 self-checks complete. Shutting down via OpenSBI SRST...\n");
+    lib::kprintf("\n[minios] Self-checks complete. Shutting down via OpenSBI SRST...\n");
     sbi::shutdown();
 }

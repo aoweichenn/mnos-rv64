@@ -42,6 +42,9 @@ u64 get_impl_id();
 const char* impl_name(u64 impl_id);
 bool probe_extension(u64 eid);
 
+// 设置下一次定时器中断的绝对到期时间
+Ret set_timer(u64 stime_value);
+
 [[noreturn]] void shutdown(bool system_failure = false);
 [[noreturn]] void reboot();
 }  // namespace sbi

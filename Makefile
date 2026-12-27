@@ -13,6 +13,10 @@ PYTHON   ?= python3
 SMP       ?= 1
 MEM       ?= 4G
 export MEM
+QEMU_MACHINE := -machine virt
+ifeq ($(SPARSE_RAM),1)
+QEMU_MACHINE := -machine virt,memory-backend=ram -object memory-backend-ram,id=ram,size=$(MEM),reserve=off
+endif
 GDB_PORT  ?= 1234
 BUILD_DIR ?= build
 
@@ -26,20 +30,25 @@ INCLUDES     := -Ikernel/include
 CXXFLAGS := $(TARGET_FLAGS) $(INCLUDES) -std=c++20 -ffreestanding -nostdlib -nostdinc++ \
 	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit \
 	-fno-pie -fno-stack-protector -fno-omit-frame-pointer \
-	-Wall -Wextra -Wpedantic -Werror=return-type -Wimplicit-fallthrough -g -O2 -MMD -MP
+	-Wall -Wextra -Wpedantic -Wno-register -Werror=return-type -Wimplicit-fallthrough -g -O2 -MMD -MP
 ASFLAGS := $(TARGET_FLAGS) $(INCLUDES) -g -MMD -MP
 LDFLAGS := -T $(LINKER_SCRIPT) --gc-sections -Map=$(BUILD_DIR)/kernel.map
 
 # 显式列出本课参与链接的源文件，保留入口和对象的次序。
 ASM_SRCS := \
-	kernel/src/arch/riscv64/boot/entry.S
+	kernel/src/arch/riscv64/boot/entry.S \
+	kernel/src/arch/riscv64/trap/trap_entry.S
 
 CXX_SRCS := \
 	kernel/src/arch/riscv64/sbi.cpp \
 	kernel/src/arch/riscv64/percpu.cpp \
+	kernel/src/arch/riscv64/trap/trap.cpp \
+	kernel/src/arch/riscv64/trap/timer.cpp \
 	kernel/src/drivers/uart.cpp \
+	kernel/src/drivers/plic.cpp \
 	kernel/src/lib/string.cpp \
 	kernel/src/lib/kprintf.cpp \
+	kernel/src/lib/panic.cpp \
 	kernel/src/init/kmain.cpp
 
 OBJS := $(patsubst %.S,$(BUILD_DIR)/%.o,$(ASM_SRCS)) \
@@ -65,7 +74,7 @@ $(BUILD_DIR)/%.o: %.cpp Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-QEMU_FLAGS := -machine virt -bios default -nographic -smp $(SMP) -m $(MEM) -kernel $(KERNEL_ELF)
+QEMU_FLAGS := $(QEMU_MACHINE) -bios default -nographic -smp $(SMP) -m $(MEM) -kernel $(KERNEL_ELF)
 
 run: build
 	$(QEMU) $(QEMU_FLAGS)
@@ -82,10 +91,10 @@ readelf: $(KERNEL_ELF)
 	$(READELF) -S -l $<
 
 # 每个阶段的断言独立，按本课内核实际需要选择设备。
-PHASES := 0
+PHASES := 0 1
 PHASE_TARGETS := $(addprefix test-p,$(PHASES))
 .PHONY: test test-all $(PHASE_TARGETS)
-test: test-p0
+test: test-p1
 
 $(PHASE_TARGETS): test-p%: build
 	@QEMU="$(QEMU)" $(PYTHON) scripts/test_phase$*.py "$(KERNEL_ELF)"
@@ -125,7 +134,7 @@ clean:
 
 help:
 	@echo "make build / run / debug / dump / readelf / clean"
-	@echo "make test       - Python 3 + QEMU, Phase 0"
+	@echo "make test       - Python 3 + QEMU, Phase 1"
 	@echo "make test-pN    - select checks for N in $(PHASES)"
 	@echo "make test-all   - run every phase available in this lesson"
 	@echo "make check-constants - validate constant names"

@@ -62,6 +62,10 @@ bool probe_extension(u64 eid) {
     return ret.error == MNOS_ARCH_SBI_SUCCESS_CODE && ret.value != 0;
 }
 
+Ret set_timer(u64 stime_value) {
+    return call(MNOS_ARCH_SBI_TIME_EID, 0, stime_value);
+}
+
 [[noreturn]] void shutdown(bool system_failure) {
     const auto reason = system_failure ? MNOS_ARCH_SBI_SYSFAIL_REASON : MNOS_ARCH_SBI_NONE_REASON;
     call(MNOS_ARCH_SBI_SRST_EID, 0, MNOS_ARCH_SBI_SHUTDOWN_TYPE, reason);

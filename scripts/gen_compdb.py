@@ -9,6 +9,9 @@ from pathlib import Path
 
 def main():
     compiler, kernel_flags, user_flags, *sources = sys.argv[1:]
+    # 新课的实现可能还不能链接，编辑器仍需按内核的目标架构和头文件路径解析。
+    drafts = {str(path) for path in Path("kernel/src").rglob("*.cpp") if path.is_file()}
+    sources.extend(sorted(drafts.difference(sources)))
     entries = []
     for source in sources:
         path = Path(source).resolve(strict=True)

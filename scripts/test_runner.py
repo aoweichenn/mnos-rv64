@@ -1,10 +1,12 @@
 """测试宿主机的验收逻辑。通过替身模拟 QEMU 失败和重启。"""
 
 import io
+import json
 import os
 import py_compile
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -14,6 +16,25 @@ from unittest.mock import patch
 
 import qemu_test as runner
 from check_constants import MNOS_TEST_CONSTANT_NAME_PATTERN, source_names
+
+
+class TestCompilationDatabase(unittest.TestCase):
+    def test_unlinked_kernel_sources_use_kernel_flags(self):
+        generator = Path(__file__).with_name("gen_compdb.py").resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            linked = Path("kernel/src/init/kmain.cpp")
+            draft = Path("kernel/src/arch/riscv64/trap/timer.cpp")
+            for path in (linked, draft):
+                (root / path.parent).mkdir(parents=True)
+                (root / path).touch()
+            subprocess.run([sys.executable, generator, "clang++", "-Ikernel/include -Wno-register", "", linked],
+                           cwd=root, check=True, capture_output=True)
+            entries = json.loads((root / "compile_commands.json").read_text())
+            self.assertCountEqual([entry["file"] for entry in entries], [str(root / linked), str(root / draft)])
+            for entry in entries:
+                self.assertIn("-Ikernel/include", entry["arguments"])
+                self.assertIn("-Wno-register", entry["arguments"])
 
 
 class TestConstantNames(unittest.TestCase):
@@ -129,3 +150,17 @@ class TestRunner(unittest.TestCase):
         self.assertEqual(command[command.index("-smp") + 1], "4")
         self.assertIn("-netdev", command)
         self.assertIn("-drive", command)
+
+    def test_backtrace_uses_half_open_text_range(self):
+        from test_phase1 import frame_in_text
+
+        text = "  .text   : 0x0000000080200000 .. 0x0000000080211000\n"
+        self.assertTrue(frame_in_text(0, text + "  #0: ra=0x0000000080210b3e fp=0x0100"))
+        self.assertFalse(frame_in_text(0, text + "  #0: ra=0x0000000080211000 fp=0x0100"))
+        self.assertFalse(frame_in_text(0, text + "  #0: ra=0x00000000801ffffe fp=0x0100"))
+
+    @patch.dict(os.environ, MEM="4G", SPARSE_RAM="1")
+    def test_sparse_memory_matches_machine(self):
+        command = runner.qemu_command("kernel.elf", "test.img")
+        self.assertEqual(command[command.index("-machine") + 1], "virt,memory-backend=ram")
+        self.assertIn("memory-backend-ram,id=ram,size=4G,reserve=off", command)
