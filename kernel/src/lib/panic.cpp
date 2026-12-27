@@ -6,6 +6,7 @@
 #include <arch/sbi.hpp>
 #include <lib/kprintf.hpp>
 #include <lib/panic.hpp>
+#include <lib/string.hpp>
 
 namespace lib {
 namespace {
@@ -34,8 +35,8 @@ void dump_stack(usize max_frames) {
 
         // 汇编保存的是原始字节，复制到本地记录后再读字段。
         FrameRecord frame;
-        const auto* record = reinterpret_cast<const FrameRecord*>(fp - sizeof(FrameRecord));
-        __builtin_memcpy(&frame, record, sizeof(frame));
+        const auto* record = reinterpret_cast<const void*>(fp - sizeof(FrameRecord));
+        memcpy(&frame, record, sizeof(frame));
 
         lib::kprintf("  #%lu: ra=0x%016lx fp=0x%016lx\n", static_cast<u64>(depth), frame.ra, fp);
 
