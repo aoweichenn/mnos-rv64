@@ -11,6 +11,17 @@ import tempfile
 from importlib import import_module
 from pathlib import Path
 
+MNOS_TEST_COURSE_SMP_LESSON = 3
+MNOS_TEST_COURSE_DISK_LESSON = 6
+MNOS_TEST_COURSE_NETWORK_LESSON = 7
+MNOS_TEST_COURSE_LAST_PHASE = 9
+MNOS_TEST_QEMU_SMP_HARTS = 4
+MNOS_TEST_QEMU_DEFAULT_RAM = "4G"
+MNOS_TEST_QEMU_DISK_BYTES = 4 * 1024 * 1024
+MNOS_TEST_QEMU_BOOT_TIMEOUT_SEC = 10
+MNOS_TEST_QEMU_SMP_TIMEOUT_SEC = 15
+MNOS_TEST_QEMU_NETWORK_TIMEOUT_SEC = 20
+
 
 def load_lesson(path):
     # 直接读取源码，防止同一秒内切课时按时间戳复用旧课的 .pyc。
@@ -23,22 +34,23 @@ MNOS_TEST_COURSE_LESSON_ID, MNOS_TEST_COURSE_EXTRA_CHECKS = load_lesson(Path(__f
 
 def qemu_command(kernel, disk):
     # 即使只检查早期阶段，当前内核仍会执行完整的启动流程。
+    harts = MNOS_TEST_QEMU_SMP_HARTS if MNOS_TEST_COURSE_LESSON_ID >= MNOS_TEST_COURSE_SMP_LESSON else 1
+    memory = os.getenv("MEM") or MNOS_TEST_QEMU_DEFAULT_RAM
     command = [
         os.getenv("QEMU") or "qemu-system-riscv64",
         "-machine", "virt", "-bios", "default", "-nographic",
-        "-smp", "4" if MNOS_TEST_COURSE_LESSON_ID >= 3 else "1", "-m", os.getenv("MEM") or "4G",
+        "-smp", str(harts), "-m", memory,
         "-kernel", str(kernel),
     ]
     if os.getenv("SPARSE_RAM") == "1":
-        memory = command[command.index("-m") + 1]
         command[command.index("-machine") + 1] = "virt,memory-backend=ram"
         command.extend(["-object", f"memory-backend-ram,id=ram,size={memory},reserve=off"])
-    if MNOS_TEST_COURSE_LESSON_ID >= 6:
+    if MNOS_TEST_COURSE_LESSON_ID >= MNOS_TEST_COURSE_DISK_LESSON:
         command.extend([
             "-drive", f"file={disk},if=none,format=raw,id=hd0",
             "-device", "virtio-blk-device,drive=hd0",
         ])
-    if MNOS_TEST_COURSE_LESSON_ID >= 7:
+    if MNOS_TEST_COURSE_LESSON_ID >= MNOS_TEST_COURSE_NETWORK_LESSON:
         command.extend(["-netdev", "user,id=net0", "-device", "virtio-net-device,netdev=net0"])
     return command
 
@@ -89,14 +101,14 @@ def run(kernel, timeout_sec, phases):
         suite = import_module(f"test_phase{phase}")
         checks.extend(suite.MNOS_TEST_PHASE_BOOT_CHECKS)
         reboot_checks.extend(getattr(suite, "MNOS_TEST_PHASE_REBOOT_CHECKS", ()))
-    if 9 in phases:
+    if MNOS_TEST_COURSE_LAST_PHASE in phases:
         checks.extend(MNOS_TEST_COURSE_EXTRA_CHECKS)
 
     with tempfile.TemporaryDirectory(prefix="kernel-test-") as directory:
         disk = Path(directory) / "disk.img"
-        if MNOS_TEST_COURSE_LESSON_ID >= 6:
+        if MNOS_TEST_COURSE_LESSON_ID >= MNOS_TEST_COURSE_DISK_LESSON:
             with disk.open("xb") as image:
-                image.truncate(4 * 1024 * 1024)
+                image.truncate(MNOS_TEST_QEMU_DISK_BYTES)
         command = qemu_command(kernel, disk)
         print(f"[TEST] Lesson {MNOS_TEST_COURSE_LESSON_ID:02} Phase {phases} boot 1", flush=True)
         if not boot(command, timeout_sec, checks):
@@ -109,8 +121,16 @@ def run(kernel, timeout_sec, phases):
     return True
 
 
+def default_timeout_sec(lesson):
+    if lesson >= MNOS_TEST_COURSE_NETWORK_LESSON:
+        return MNOS_TEST_QEMU_NETWORK_TIMEOUT_SEC
+    if lesson >= MNOS_TEST_COURSE_SMP_LESSON:
+        return MNOS_TEST_QEMU_SMP_TIMEOUT_SEC
+    return MNOS_TEST_QEMU_BOOT_TIMEOUT_SEC
+
+
 def main(phase=None):
-    default_sec = 10 if MNOS_TEST_COURSE_LESSON_ID < 3 else (15 if MNOS_TEST_COURSE_LESSON_ID < 7 else 20)
+    default_sec = default_timeout_sec(MNOS_TEST_COURSE_LESSON_ID)
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog=f"QEMU 指定模拟器，TIMEOUT_SEC 指定每次启动的超时秒数（默认 {default_sec}）。",
@@ -125,7 +145,8 @@ def main(phase=None):
         parser.error("TIMEOUT_SEC 必须是有限的正数")
     if not args.kernel.is_file():
         parser.error(f"找不到 {args.kernel}，请先运行 make build")
-    phases = list(range(min(MNOS_TEST_COURSE_LESSON_ID, 9) + 1)) if phase is None else [phase]
+    last_phase = min(MNOS_TEST_COURSE_LESSON_ID, MNOS_TEST_COURSE_LAST_PHASE)
+    phases = list(range(last_phase + 1)) if phase is None else [phase]
     try:
         return 0 if run(args.kernel, timeout_sec, phases) else 1
     except OSError as error:

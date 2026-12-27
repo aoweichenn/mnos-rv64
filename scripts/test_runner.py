@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import qemu_test as runner
-from check_constants import MNOS_TEST_CONSTANT_NAME_PATTERN, source_names
+from check_constants import MNOS_TEST_CONSTANT_NAME_PATTERN, magic_numbers, source_names
 
 
 class TestCompilationDatabase(unittest.TestCase):
@@ -38,6 +38,39 @@ class TestCompilationDatabase(unittest.TestCase):
 
 
 class TestConstantNames(unittest.TestCase):
+    def test_unnamed_numbers_in_code(self):
+        examples = {
+            "trap.cpp": ("const auto mask = 0x3ULL;\nreturn count < 5;", [(1, "0x3ULL"), (2, "5")]),
+            "timer.hpp": ("void wait(u64 cycles = 10'000ULL);", [(1, "10'000ULL")]),
+            "entry.S": ("sd x12, 24(sp)\n.align 2", [(1, "24"), (2, "2")]),
+            "kernel.ld": (". = ALIGN(4096);", [(1, "4096")]),
+            "qemu_test.py": ("def timeout():\n    return 15", [(2, "15")]),
+            "count.hpp": ("constexpr u64 ticks() { return 42; }", [(1, "42")]),
+            "flag.hpp": ("#define SET_FLAG(x) ((x) | 0x80U)", [(1, "0x80U")]),
+        }
+        for name, (source, expected) in examples.items():
+            with self.subTest(file=name):
+                self.assertEqual(list(magic_numbers(Path(name), source)), expected)
+
+    def test_named_layout_and_syntax_are_allowed(self):
+        examples = {
+            "timer.hpp": """constexpr u64 MNOS_ARCH_TIMER_TIMEBASE_HZ =
+    10'000'000ULL; // 10 MHz
+constexpr u64 MNOS_ARCH_TIMER_TICK_HZ = 100;
+constexpr u64 MNOS_ARCH_TIMER_TICK_LIMIT{25};
+enum class Mode { MNOS_ARCH_TIMER_FAST_MODE = 1 << 3 };
+auto f(u64 i) { return i == 0 ? 1ULL : i - 1; }
+void log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+""",
+            "panic.cpp": """lib::kprintf("  #0: ra=0x%016lx", ra); /* fp - 16 */""",
+            "entry.S": "#define MNOS_ARCH_BOOT_STACK_BYTES 16384\n.equ MNOS_ARCH_TRAP_GPR_COUNT, 32\nsd x12, 0(sp)",
+            "kernel.ld": "MNOS_ARCH_LINK_PHYSICAL_BASE = 0x80200000;",
+            "qemu_test.py": "MNOS_TEST_QEMU_BOOT_TIMEOUT_SEC = 10\ndef timeout():\n    return 0",
+        }
+        for name, source in examples.items():
+            with self.subTest(file=name):
+                self.assertEqual(list(magic_numbers(Path(name), source)), [])
+
     def test_project_and_fields(self):
         for name in ("MNOS_MM_PAGE_SIZE_BYTES", "MNOS_ARCH_SBI_GET_SPEC_VERSION_FID"):
             self.assertIsNotNone(MNOS_TEST_CONSTANT_NAME_PATTERN.fullmatch(name))
@@ -73,6 +106,11 @@ extern const u8 _binary_user_hello_start[];
 
 
 class TestRunner(unittest.TestCase):
+    def test_timeout_changes_at_device_boundaries(self):
+        for lesson, expected_sec in ((2, 10), (3, 15), (6, 15), (7, 20)):
+            with self.subTest(lesson=lesson):
+                self.assertEqual(runner.default_timeout_sec(lesson), expected_sec)
+
     def test_memory_argument(self):
         for memory in ("", "128M", "8G"):
             with self.subTest(memory=memory), patch.dict(os.environ, MEM=memory):

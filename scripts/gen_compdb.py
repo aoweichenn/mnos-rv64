@@ -6,6 +6,8 @@ import shlex
 import sys
 from pathlib import Path
 
+MNOS_TEST_COMPDB_INDENT_SPACES = 2
+
 
 def main():
     compiler, kernel_flags, user_flags, *sources = sys.argv[1:]
@@ -22,7 +24,7 @@ def main():
             "file": str(path),
             "arguments": [compiler, *args, "-c", str(path)],
         })
-    Path("compile_commands.json").write_text(json.dumps(entries, indent=2) + "\n")
+    Path("compile_commands.json").write_text(json.dumps(entries, indent=MNOS_TEST_COMPDB_INDENT_SPACES) + "\n")
     print(f"[IDE] compile_commands.json ({len(entries)} files)")
 
 

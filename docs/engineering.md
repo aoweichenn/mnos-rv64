@@ -21,13 +21,29 @@
 | `MNOS` | `DRIVERS` 驱动 | `UART` 串口 | `LSR` 线路状态寄存器 | `OFFSET` 寄存器偏移 |
 
 用途优先写清单位或含义。例如 `BITS` 表示位数，`MASK` 表示位掩码，`EID` 表示 SBI 扩展编号。
-同一数值只在定义处维护。汇编和 C++ 共用 `MNOS_ARCH_SMP_HART_LIMIT`，C++ 用带类型的 `arch::MNOS_ARCH_SMP_CPU_LIMIT` 引用它。
+同一个约定只在一处维护。汇编和 C++ 共用 `MNOS_ARCH_SMP_HART_LIMIT`，C++ 用带类型的 `arch::MNOS_ARCH_SMP_CPU_LIMIT` 引用它。
 
 规则覆盖 `constexpr` 变量、枚举值、全局只读表、对象式宏、汇编 `.equ`、链接脚本中的数值常量和 Python 脚本的模块常量。
 `constexpr` 函数和普通只读局部变量仍用 `snake_case`。工具链符号和 `MEM`、`SMP` 等命令参数保留原名。
 
 `make check-constants` 检查项目名前缀、大写形式和至少五段非空字段。它按课程现有的声明写法扫描源码，每行只声明一个常量。
 每段的含义由代码审查确认。`make test-all` 已包含这项检查。
+
+## 禁止魔法数字
+
+凡是表达硬件约定、协议编号、内存布局、容量、超时或验收条件的数字，都要能从类型推导或定义为具名常量。即使值为 `0` 或 `1`，只要代表特定含义，也要命名。例如 PLIC 没有待领取的中断时返回 `MNOS_DRIVERS_PLIC_NO_IRQ`。
+
+| 需要表达的含义 | 写法 |
+| --- | --- |
+| 每个 hart 的启动栈大小 | 在 [config.hpp](../kernel/include/arch/config.hpp) 定义 `MNOS_ARCH_BOOT_STACK_BYTES`，预留、回溯、日志共用 |
+| 汇编与 C++ 共用的陷入帧布局 | 在 [trap.hpp](../kernel/include/arch/trap.hpp) 按寄存器宽度推导偏移，用 `offsetof` 和 `sizeof` 在编译期对照 |
+| 回溯读取的旧帧指针和返回地址 | 用 [FrameRecord](../kernel/src/lib/panic.cpp) 的字段、`sizeof` 和 `alignof` 描述布局 |
+| 自检要求和定时器日志上限 | `MNOS_INIT_TIMER_MIN_TICKS` 与 `MNOS_ARCH_TIMER_LOG_TICK_LIMIT` 可以独立调整 |
+| 定时器等待时间 | 用 `MNOS_INIT_TIMER_TIMEOUT_MS` 表示毫秒，结合时基换算成计数，避免在调用处写除数 |
+
+`make check-constants` 扫描 C++、汇编、链接脚本及 Python 中的整数字面量。清零、计数递增等通用运算可以直接写十进制 `0`、`1`。寄存器名称、格式串、编译器格式属性的形参序号和单元测试的输入与期望值保留原意。Python 模块级常量另查命名。
+
+这项检查按项目的源码写法工作，无法判断两个相同的值是否表达同一约定。提交前再运行 `make tidy`，由 Clang 分析 C++ 表达式。修改汇编布局后运行 `make dump`，在 `build/kernel.asm` 中查看展开后的 `kernel_trap_entry`。
 
 ## 加一个模块时怎么放
 
