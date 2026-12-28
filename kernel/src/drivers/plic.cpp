@@ -1,3 +1,4 @@
+#include <arch/address.hpp>
 #include <drivers/plic.hpp>
 
 namespace drivers::plic {
@@ -16,7 +17,7 @@ constexpr u32 MNOS_DRIVERS_PLIC_UART0_PRIORITY = 1;
 constexpr u32 MNOS_DRIVERS_PLIC_DEFAULT_THRESHOLD = 0;
 
 inline volatile u32& reg32(u64 offset) {
-    return *reinterpret_cast<volatile u32*>(MNOS_DRIVERS_PLIC_MMIO_BASE + offset);
+    return *arch::direct_ptr<volatile u32>(MNOS_DRIVERS_PLIC_MMIO_BASE + offset);
 }
 
 constexpr u64 s_context(u64 hartid) {

@@ -1,3 +1,4 @@
+#include <arch/address.hpp>
 #include <arch/config.hpp>
 #include <arch/csr.hpp>
 #include <arch/percpu.hpp>
@@ -117,7 +118,7 @@ void inspect_dtb(paddr_t dtb_pa) {
         return;
     }
 
-    const auto* hdr = reinterpret_cast<const FdtHeader*>(dtb_pa);
+    const auto* hdr = arch::direct_ptr<const FdtHeader>(dtb_pa);
     const auto magic = lib::bswap32(hdr->magic);
     const auto totalsize = lib::bswap32(hdr->totalsize);
     const auto version = lib::bswap32(hdr->version);

@@ -9,7 +9,7 @@ MNOS_TEST_PHASE_BOOT_CHECKS = (
     ("PerCpu bound via tp: hartid=0", "PerCpu tp binding"),
     ("OpenSBI spec version:", "OpenSBI Base extension query"),
     (f"DTB magic: 0x{MNOS_TEST_DTB_HEADER_MAGIC:08x} (valid)", "Device Tree Blob validation"),
-    (f".text   : 0x{MNOS_TEST_KERNEL_TEXT_BASE:016x}", f"Kernel .text loaded at {MNOS_TEST_KERNEL_TEXT_BASE:#x}"),
+    (f".text   : 0x{MNOS_TEST_KERNEL_TEXT_BASE:016x}", f"Kernel .text VMA {MNOS_TEST_KERNEL_TEXT_BASE:#x}"),
     ("Shutting down via OpenSBI SRST", "Clean OpenSBI SRST shutdown"),
 )
 
