@@ -37,41 +37,6 @@ class TestCompilationDatabase(unittest.TestCase):
                 self.assertIn("-Wno-register", entry["arguments"])
 
 
-class TestDtbRanges(unittest.TestCase):
-    def test_insert_before_first_moves_existing_ranges_right(self):
-        # 依次插入两段高地址，再从数组开头插入。编译的是真实 dtb.cpp，驱动只收发区间。
-        root = Path(__file__).resolve().parents[1]
-        driver = r"""
-#include <iostream>
-#include <mm/dtb.hpp>
-
-int main() {
-    mm::dtb::MemoryMap map{};
-    paddr_t start{};
-    paddr_t end{};
-    while (std::cin >> start >> end) {
-        if (!map.add(start, end)) {
-            return 1;
-        }
-    }
-    for (usize i = 0; i < map.count; ++i) {
-        std::cout << map.ranges[i].start << ' ' << map.ranges[i].end << '\n';
-    }
-}
-"""
-        ranges = [(0x7000, 0x9000), (0xE000, 0x12000), (0, 0x3000)]
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / "ranges"
-            subprocess.run([os.environ.get("HOST_CXX", "clang++"), "-std=c++20", "-Wall", "-Wextra",
-                            "-Wpedantic", "-fsanitize=bounds", "-fsanitize-trap=bounds", "-Ikernel/include",
-                            "kernel/src/mm/dtb.cpp", "-x", "c++", "-", "-o", exe], cwd=root, input=driver,
-                           text=True, check=True)
-            result = subprocess.run([exe], input="".join(f"{a} {b}\n" for a, b in ranges), text=True,
-                                    capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 0, "检查 add() 从后向前移动区间时的循环方向和下标")
-        self.assertEqual(result.stdout, "".join(f"{a} {b}\n" for a, b in sorted(ranges)))
-
-
 class TestConstantNames(unittest.TestCase):
     def test_unnamed_numbers_in_code(self):
         examples = {

@@ -46,7 +46,6 @@ CXX_SRCS := \
 	kernel/src/arch/riscv64/trap/timer.cpp \
 	kernel/src/drivers/uart.cpp \
 	kernel/src/drivers/plic.cpp \
-	kernel/src/mm/dtb.cpp \
 	kernel/src/lib/string.cpp \
 	kernel/src/lib/kprintf.cpp \
 	kernel/src/lib/panic.cpp \
